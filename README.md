@@ -1,4 +1,5 @@
 # MargAI
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Cloud%20Run-4285F4)](https://margai-1486793548.asia-south1.run.app/)
 
 **Sahi Marg, AI ke saath — Your path, guided by AI**
 
@@ -14,6 +15,12 @@ MargAI is a multilingual (`en`, `hi`, `mr`), vision-first urban mobility assista
 2. **Trip Planner:** From `ADYPU Lohegaon` → To `Hinjewadi Phase 2` → **Find Best Route**. Compare Metro + Walk, Metro + Bus, and Cab/Auto — every time and fare is labelled APPROXIMATE.
 3. **Photo Check:** open the Photo Check tab, snap or upload a photo of a metro signboard or bus stop board, and get a green / red / amber verdict on whether it matches your destination.
 4. Switch language with **EN / हिंदी / मराठी** — the whole planner works in all three.
+
+## Screenshots
+| Trip Planner | Best Plan | Photo Check |
+| --- | --- | --- |
+| ![Trip Planner with live Pune map](docs/screenshots/trip-planner.png) | ![Best plan with mode pills](docs/screenshots/best-plan.png) | ![Photo Check green YES verdict](docs/screenshots/photo-check.png) |
+| Planner + live Google Map | ADYPU → Hinjawadi, 75–95 mins, ₹65–₹85 | Gemini confirms a Civil Court signboard |
 
 ---
 
@@ -32,6 +39,12 @@ MargAI is a multilingual (`en`, `hi`, `mr`), vision-first urban mobility assista
      - **Emerald Green (`isCorrect: true`)**: Correct stop / direction
      - **Rose Red (`isCorrect: false`)**: Wrong stop / direction
      - **Amber (`isCorrect: null`)**: Blurry or unreadable—asks for a closer photo instead of guessing
+
+## Tech Stack
+- **Runtime:** Node.js 20 + Express (ESM)
+- **AI:** Google Gemini (`gemini-3.8-flash`) via the official `@google/genai` SDK — trip planning and multimodal Photo Check
+- **Maps:** Google Maps Platform — Directions API for transit grounding, Maps JavaScript API for the live map
+- **Deploy:** Docker → Google Cloud Run (asia-south1)
 
 ---
 
