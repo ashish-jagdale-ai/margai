@@ -736,14 +736,15 @@ function buildSegmentedBar(bp) {
     }
   }
 
-  // Append last-mile mode only if steps[] didn't end with it
+  // Append last-mile mode only if not already covered by the final step(s)
   if (hasSteps && bp.lastMile) {
+    const tailLabels = new Set(segments.slice(-2).map((s) => s.label));
     for (const seg of extractModesInOrder(bp.lastMile)) {
-      const prev = segments[segments.length - 1];
-      if (prev && prev.label === seg.label) continue;
+      if (tailLabels.has(seg.label)) continue;
       if (seg.isMetroLine && seenMetroLines.has(seg.label)) continue;
       if (seg.isMetroLine) seenMetroLines.add(seg.label);
       segments.push({ label: seg.label, cls: seg.cls });
+      tailLabels.add(seg.label);
     }
   }
 
