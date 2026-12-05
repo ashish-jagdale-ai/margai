@@ -2,56 +2,95 @@
 
 **Sahi Marg, AI ke saath — Your path, guided by AI**
 
-MargAI is a multilingual, vision-first journey planner for Pune, built for college students, Hinjewadi commuters, first-time transit riders, and visitors who struggle to combine PMPML buses, Pune Metro, and last-mile travel in one clear plan.
+MargAI is a multilingual (`en`, `hi`, `mr`), vision-first urban mobility assistant for Pune. Built for college students, Hinjewadi IT commuters, first-time transit riders, and visitors, it combines Pune Metro (Purple, Aqua, and Pink Line 3), PMPML buses, and last-mile travel into clear, grounded instructions—plus instant signboard verification from a camera photo.
 
 > Built for **GDG Pune — Build with Gemini: Pune Metro Edition** (Pre DevFest Pune 2026), **Track 01: Urban Mobility**.
-> Team: Ashish Jagdale and Sarth Gajendra Dharmale.
+> Team: MargAI (Solo — Ashish Jagdale).
 
-## The problem
+---
 
-A typical Pune commute, such as Ajeenkya DY Patil University (Lohegaon) to Hinjewadi Phase 2, requires chaining a city bus, a metro ride, and a last-mile walk or auto. Riders get stuck over which stand to use, which direction to board, which exit to take, and whether a Marathi or English signboard matches their route.
+## Features
 
-## What MargAI does
+1. **City-Wide Pune Route Comparison (`POST /api/plan`)**
+   - Search any From → To across Pune (40 curated Pune hubs + GPS location + swap button) with **Language** (`EN`, `हिंदी`, `मराठी`) and **Preference** (`Cheapest`, `Fastest`, `Least Walking`, `Public Only`).
+   - Grounded in `data/pune-hubs.json` (Purple Line 14 stations, Aqua Line 16 stations, Pink Line 3's 17 operational stations from Maan to District Court / Civil Court, and 6 not-yet-open Line 3 stations explicitly excluded) plus optional Google Maps Directions API (`mode=transit`).
+   - Compares **3 options** across `bestPlan` and `otherOptions`: **Metro + Walk**, **Metro + PMPML Bus**, and **Direct Cab/Auto**, with separate QR ticket reminders at Civil Court Interchange when switching between Pink Line 3 and Purple/Aqua lines.
+   - Every timing and cost is clearly labelled **APPROXIMATE**.
 
-Two flows, powered by `gemini-3.8-flash` via Google AI Studio:
+2. **Photo Check — Dark Vision Scanner (`POST /api/photo`)**
+   - Snap or upload a photo of any PMPML bus stop board, bus front board, or Pune Metro signboard.
+   - Client-side canvas resizes images to max `1024px` JPEG (`0.75` quality) before uploading via `FormData` (`5 MB` limit via `multer` memory storage).
+   - Gemini multimodal vision reads English, Marathi, or Hindi text and returns a high-contrast verdict sheet:
+     - **Emerald Green (`isCorrect: true`)**: Correct stop / direction
+     - **Rose Red (`isCorrect: false`)**: Wrong stop / direction
+     - **Amber (`isCorrect: null`)**: Blurry or unreadable—asks for a closer photo instead of guessing
 
-### 1. Smart Route Comparison
+---
 
-Users enter From, To, language (English, Hindi, or Marathi), and a preference — cheapest, fastest, least walking, or public transport only. Gemini returns structured JSON comparing:
+## Architecture
 
-- Metro + Walk
-- Metro + PMPML Bus
-- Direct Cab/Auto
+```text
+margai/
+├── data/
+│   └── pune-hubs.json     # Verified Purple/Aqua/Pink Line 3 data + 40 Pune hubs
+├── public/
+│   ├── index.html         # Modern Citymapper-style Planner + Dark Vision Scanner
+│   ├── style.css          # Inter / Plus Jakarta Sans UI + line badges + dark scanner
+│   └── app.js             # Geolocation, swap, 40-hub autocomplete, JPEG resize, Maps JS
+├── server.js              # Express API + @google/genai (AI Studio / Vertex AI toggle)
+├── Dockerfile             # Node 20 Alpine container for Google Cloud Run (port 8080)
+├── package.json           # ESM Express app
+├── .env.example           # Environment variable template (no secrets committed)
+└── .gitignore             # Ignores node_modules/, .env, .DS_Store
+```
 
-Each option comes with step-by-step directions and approximate time and cost.
+### Grounding & Security Rules
+- Uses the official `@google/genai` SDK with `process.env.GEMINI_MODEL || "gemini-3.8-flash"` (and optional `GEMINI_USE_VERTEXAI=true`).
+- `GEMINI_API_KEY` and `GOOGLE_MAPS_SERVER_KEY` stay strictly on the server (`.env` / Cloud Run env vars), never exposed in frontend code.
+- Never invents metro stations, bus numbers, fares, or live schedules; all times and costs are labelled **APPROXIMATE**.
 
-### 2. Photo Check
+---
 
-Riders snap a photo of any bus stand or metro signboard. Gemini's multimodal vision reads the board and returns a simple Yes/No verdict and the next step in the rider's language — or asks for a closer photo if it is blurry.
+## Run Locally
 
-## Grounding rules
+### Prerequisites
+- Node.js 20+
+- A Gemini API key from [Google AI Studio](https://aistudio.google.com/) (or Vertex AI Express key with `GEMINI_USE_VERTEXAI=true`)
+- *(Optional)* Google Maps Platform keys (`GOOGLE_MAPS_SERVER_KEY` for Directions API transit data, `GOOGLE_MAPS_BROWSER_KEY` for the interactive map)
 
-- Grounded in Google Maps transit data and a curated Pune hubs dataset.
-- Never invents bus numbers, stations, fares, or timings.
-- Time and cost are always labelled approximate.
-- No live PMPML tracking or live metro timings are claimed.
+### Steps
+```bash
+# 1. Install dependencies
+npm install
 
-## Planned stack
+# 2. Configure environment variables
+cp .env.example .env
+# Edit .env and set GEMINI_API_KEY (and optional GEMINI_USE_VERTEXAI / Google Maps keys)
 
-- Frontend: HTML, CSS, JavaScript — mobile-first, large text, no sign-up
-- Backend: Node.js + Express (Gemini API key only in backend / Cloud Run environment variables, never in the frontend)
-- AI: Gemini API (`gemini-3.8-flash`)
-- Maps: Google Maps Platform (Maps, Places, Directions, Geocoding) + browser Geolocation
-- Hosting: Google Cloud Run (public, no sign-up)
+# 3. Start the server
+npm start
+```
 
-## Status
+Open [http://localhost:8080](http://localhost:8080) in your browser.
 
-- **Stage 1 (idea):** submitted on Luma, 2–3 December 2026.
-- **Stage 2 (final build):** prototype to be built on 5 December 2026 — live Cloud Run URL and demo video to follow here.
-- This repository currently holds the project README. Application code will be added on 5 December 2026.
+### API Endpoints
+- `GET /api/health` — Returns `{ status: "ok", model }`
+- `GET /api/hubs` — Returns `{ hubs, metroLines, disclaimer, mapsBrowserKey }`
+- `POST /api/plan` — Returns structured JSON trip plan + 3-option comparison
+- `POST /api/photo` — Accepts multipart `photo` + `destination`, `language`, optional `lat`/`lng`
 
-## Links
+---
 
-- Live app (Cloud Run): coming soon
-- Demo video: coming soon
-- Event: https://luma.com/p0js3216
+## Deploy to Google Cloud Run
+
+```bash
+gcloud run deploy margai \
+  --source . \
+  --region asia-south1 \
+  --allow-unauthenticated \
+  --port 8080 \
+  --set-env-vars "GEMINI_MODEL=gemini-3.8-flash" \
+  --set-secrets "GEMINI_API_KEY=GEMINI_API_KEY:latest"
+```
+
+*(Optionally add `GEMINI_USE_VERTEXAI`, `GOOGLE_MAPS_SERVER_KEY`, and `GOOGLE_MAPS_BROWSER_KEY` as Cloud Run environment variables/secrets.)*

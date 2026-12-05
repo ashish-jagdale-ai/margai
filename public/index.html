@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#FFFFFF" />
+  <title>MargAI — Sahi Marg, AI ke saath</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="top-bar">
+    <div class="container top-bar-inner">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L19 21l-7-4-7 4 7-19z" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">MargAI</h1>
+          <p class="brand-tagline" data-i18n="tagline">Sahi Marg, AI ke saath</p>
+        </div>
+      </div>
+
+      <nav class="nav-pills" role="tablist" aria-label="MargAI views">
+        <button
+          type="button"
+          role="tab"
+          id="tab-planner"
+          class="nav-pill active"
+          aria-selected="true"
+          aria-controls="panel-planner"
+          data-tab="planner"
+        >
+          <span data-i18n="tabPlanner">Trip Planner</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="tab-photo"
+          class="nav-pill"
+          aria-selected="false"
+          aria-controls="panel-photo"
+          data-tab="photo"
+        >
+          <span data-i18n="tabPhoto">Photo Check</span>
+        </button>
+      </nav>
+
+      <div class="lang-segmented" role="group" aria-label="Select Language">
+        <button type="button" class="lang-btn active" data-lang="en">EN</button>
+        <button type="button" class="lang-btn" data-lang="hi">हिंदी</button>
+        <button type="button" class="lang-btn" data-lang="mr">मराठी</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-wrap">
+    <!-- TRIP PLANNER PANEL -->
+    <section id="panel-planner" role="tabpanel" aria-labelledby="tab-planner" class="panel active">
+      <div class="planner-grid">
+        <!-- LEFT COLUMN: SEARCH & PREFERENCES -->
+        <div class="planner-left">
+          <div class="card search-card">
+            <div class="card-top">
+              <h2 class="card-heading" data-i18n="plannerHeading">Where do you want to go?</h2>
+              <span class="hub-count-chip" id="hub-count-chip">Pune Transit</span>
+            </div>
+
+            <form id="plan-form" novalidate>
+              <div class="route-inputs-stack">
+                <div class="field-box">
+                  <label for="from-input" class="field-label" data-i18n="fromLabel">From</label>
+                  <div class="input-row">
+                    <span class="dot dot-from" aria-hidden="true"></span>
+                    <input
+                      id="from-input"
+                      type="text"
+                      list="pune-hubs-list"
+                      autocomplete="off"
+                      required
+                      placeholder="Starting area, stop, or hub"
+                    />
+                    <button
+                      type="button"
+                      id="geo-btn"
+                      class="icon-btn"
+                      title="Use current GPS location"
+                      aria-label="Use my current location"
+                    >
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="3" />
+                        <path d="M12 2v3m0 14v3M2 12h3m14 0h3" />
+                        <circle cx="12" cy="12" r="7" />
+                      </svg>
+                    </button>
+                  </div>
+                  <div id="geo-pill" class="geo-pill" hidden></div>
+                </div>
+
+                <button
+                  type="button"
+                  id="swap-btn"
+                  class="swap-btn"
+                  title="Swap From and To"
+                  aria-label="Swap From and To"
+                >
+                  ⇅
+                </button>
+
+                <div class="field-box">
+                  <label for="to-input" class="field-label" data-i18n="toLabel">To</label>
+                  <div class="input-row">
+                    <span class="dot dot-to" aria-hidden="true"></span>
+                    <input
+                      id="to-input"
+                      type="text"
+                      list="pune-hubs-list"
+                      autocomplete="off"
+                      required
+                      placeholder="Destination area, IT park, or station"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <datalist id="pune-hubs-list"></datalist>
+
+              <div class="pref-section">
+                <span class="field-label" data-i18n="preferenceLabel">Travel Preference</span>
+                <div class="pref-tiles" role="radiogroup" aria-label="Travel Preference">
+                  <button type="button" class="pref-tile pref-cheapest active" data-pref="cheapest" aria-pressed="true">
+                    <span class="pref-icon" aria-hidden="true">₹</span>
+                    <span class="pref-name" data-i18n="prefCheapest">Cheapest</span>
+                  </button>
+                  <button type="button" class="pref-tile pref-fastest" data-pref="fastest" aria-pressed="false">
+                    <span class="pref-icon" aria-hidden="true">⚡</span>
+                    <span class="pref-name" data-i18n="prefFastest">Fastest</span>
+                  </button>
+                  <button type="button" class="pref-tile pref-walk" data-pref="least walking" aria-pressed="false">
+                    <span class="pref-icon" aria-hidden="true">🚶</span>
+                    <span class="pref-name" data-i18n="prefLeastWalking">Least Walking</span>
+                  </button>
+                  <button type="button" class="pref-tile pref-public" data-pref="public transport only" aria-pressed="false">
+                    <span class="pref-icon" aria-hidden="true">🚇</span>
+                    <span class="pref-name" data-i18n="prefPublicOnly">Public Only</span>
+                  </button>
+                </div>
+              </div>
+
+              <button type="submit" id="plan-submit-btn" class="btn-primary-cta">
+                <span data-i18n="findRouteBtn">Find Best Route</span>
+              </button>
+            </form>
+          </div>
+
+          <div class="card lines-legend-card">
+            <h3 class="legend-heading" data-i18n="linesLegendTitle">Pune Transit Network</h3>
+            <div class="legend-pills">
+              <span class="mode-badge badge-pink">Pink Line 3 (17 Open)</span>
+              <span class="mode-badge badge-aqua">Aqua Line (16)</span>
+              <span class="mode-badge badge-purple">Purple Line (14)</span>
+              <span class="mode-badge badge-bus">PMPML Bus</span>
+              <span class="mode-badge badge-auto">Auto / Cab</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT COLUMN: MAP & RESULTS -->
+        <div class="planner-right">
+          <section class="card map-card" aria-label="Pune Route Map">
+            <div class="map-top">
+              <h3 class="map-title" data-i18n="mapHeading">Live Pune Map</h3>
+              <span id="map-status-badge" class="status-pill"></span>
+            </div>
+            <div id="map-canvas" class="map-canvas" hidden></div>
+            <div id="map-fallback" class="map-fallback"></div>
+          </section>
+
+          <div id="plan-loading" class="card status-card loading-card" hidden role="status" aria-live="polite">
+            <div class="spinner" aria-hidden="true"></div>
+            <p id="plan-loading-text" data-i18n="planningLoading">Planning your Pune route...</p>
+          </div>
+
+          <div id="plan-error" class="card status-card error-card" hidden role="alert"></div>
+
+          <div id="plan-results" hidden>
+            <article class="card best-plan-card">
+              <div class="best-plan-top">
+                <div>
+                  <span class="best-pill" data-i18n="bestPlanBadge">BEST PLAN</span>
+                  <h3 id="best-route-title" class="route-heading"></h3>
+                </div>
+                <div class="metric-group">
+                  <span id="best-time-pill" class="metric-chip time-chip"></span>
+                  <span id="best-cost-pill" class="metric-chip cost-chip"></span>
+                </div>
+              </div>
+
+              <!-- Horizontal Segmented Route Bar -->
+              <div id="segmented-route-bar" class="segmented-bar" aria-label="Route mode sequence"></div>
+
+              <!-- Vertical Transit Timeline -->
+              <div class="timeline" id="journey-timeline">
+                <div class="timeline-step">
+                  <span class="tl-marker tl-board" aria-hidden="true"></span>
+                  <div class="tl-content">
+                    <span class="tl-label" data-i18n="lblBoardAt">Board At</span>
+                    <div class="tl-main" id="bp-board-at"></div>
+                    <div class="tl-sub" id="bp-first-vehicle"></div>
+                  </div>
+                </div>
+
+                <div class="timeline-step">
+                  <span class="tl-marker tl-ride" aria-hidden="true"></span>
+                  <div class="tl-content">
+                    <span class="tl-label" data-i18n="lblDirectionStops">Direction &amp; Stops</span>
+                    <div class="tl-main" id="bp-direction"></div>
+                    <div class="tl-sub" id="bp-stops"></div>
+                  </div>
+                </div>
+
+                <div class="timeline-step">
+                  <span class="tl-marker tl-alight" aria-hidden="true"></span>
+                  <div class="tl-content">
+                    <span class="tl-label" data-i18n="lblGetOffExit">Get Off &amp; Exit</span>
+                    <div class="tl-main" id="bp-get-off"></div>
+                    <div class="tl-sub" id="bp-exit"></div>
+                  </div>
+                </div>
+
+                <div class="timeline-step timeline-step-last">
+                  <span class="tl-marker tl-lastmile" aria-hidden="true"></span>
+                  <div class="tl-content">
+                    <span class="tl-label" data-i18n="lblLastMile">Last Mile</span>
+                    <div class="tl-main" id="bp-last-mile"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="steps-block">
+                <h4 class="steps-heading" data-i18n="stepsHeading">Step-by-Step Directions</h4>
+                <ol id="bp-steps-list" class="steps-list"></ol>
+              </div>
+
+              <button type="button" id="jump-photo-btn" class="btn-secondary-cta">
+                <span data-i18n="verifySignboardBtn">Verify Signboard with Photo Check →</span>
+              </button>
+            </article>
+
+            <section class="other-options-block">
+              <h3 class="block-heading" data-i18n="otherOptionsHeading">Compare Other Options</h3>
+              <div id="other-options-grid" class="other-options-grid"></div>
+            </section>
+
+            <div id="plan-note" class="honesty-bar" role="note"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PHOTO CHECK PANEL (DARK VISION SCANNER) -->
+    <section id="panel-photo" role="tabpanel" aria-labelledby="tab-photo" class="panel" hidden>
+      <div class="scanner-shell">
+        <div class="scanner-card">
+          <div class="scanner-header">
+            <span class="scanner-chip" data-i18n="scannerChip">AI VISION SIGNBOARD CHECK</span>
+            <h2 class="scanner-title" data-i18n="photoHeading">Am I at the Right Stop?</h2>
+            <p class="scanner-desc" data-i18n="photoDesc">
+              Point your camera at any PMPML bus board, stop sign, or Pune Metro signboard. MargAI reads English, Marathi, or Hindi and checks if it leads to your destination.
+            </p>
+          </div>
+
+          <form id="photo-form" novalidate>
+            <div class="scanner-field">
+              <label for="photo-dest-input" class="scanner-label" data-i18n="photoDestLabel">Your Destination</label>
+              <input
+                id="photo-dest-input"
+                type="text"
+                list="pune-hubs-list"
+                autocomplete="off"
+                required
+                placeholder="Where do you want to go?"
+              />
+            </div>
+
+            <div class="viewfinder-wrap">
+              <div class="viewfinder-box" id="viewfinder-box">
+                <span class="corner tl" aria-hidden="true"></span>
+                <span class="corner tr" aria-hidden="true"></span>
+                <span class="corner bl" aria-hidden="true"></span>
+                <span class="corner br" aria-hidden="true"></span>
+
+                <div id="viewfinder-empty" class="viewfinder-empty">
+                  <div class="cam-circle" aria-hidden="true">
+                    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                      <circle cx="12" cy="13" r="4" />
+                    </svg>
+                  </div>
+                  <p class="viewfinder-prompt" data-i18n="cameraCta">Snap or upload a bus / metro signboard</p>
+                  <p class="viewfinder-sub" data-i18n="cameraHint">Auto-compressed to JPEG (max 1024px) for fast upload</p>
+                </div>
+
+                <div id="photo-preview-wrap" class="viewfinder-preview" hidden>
+                  <img id="photo-preview" alt="Captured signboard preview" />
+                  <span id="photo-preview-meta" class="preview-meta-pill"></span>
+                </div>
+              </div>
+
+              <div class="scanner-actions-row">
+                <label for="photo-camera-input" class="btn-scanner-primary">
+                  <span data-i18n="openCameraBtn">Take Photo</span>
+                </label>
+                <label for="photo-gallery-input" class="btn-scanner-ghost">
+                  <span data-i18n="galleryBtn">Gallery</span>
+                </label>
+                <button type="button" id="retake-btn" class="btn-scanner-ghost" hidden>
+                  <span data-i18n="retakeBtn">Retake</span>
+                </button>
+              </div>
+
+              <input
+                id="photo-camera-input"
+                type="file"
+                accept="image/*"
+                capture="environment"
+                class="sr-only"
+              />
+              <input
+                id="photo-gallery-input"
+                type="file"
+                accept="image/*"
+                class="sr-only"
+              />
+            </div>
+
+            <button type="submit" id="photo-submit-btn" class="btn-scanner-submit">
+              <span data-i18n="checkSignboardBtn">Analyze Signboard with Gemini</span>
+            </button>
+          </form>
+        </div>
+
+        <div id="photo-loading" class="scanner-status scanner-loading" hidden role="status" aria-live="polite">
+          <div class="spinner scanner-spinner" aria-hidden="true"></div>
+          <p id="photo-loading-text" data-i18n="photoLoading">Reading signboard with Gemini...</p>
+        </div>
+
+        <div id="photo-error" class="scanner-status scanner-error" hidden role="alert"></div>
+
+        <article id="photo-result-card" class="verdict-sheet" hidden aria-live="polite">
+          <div class="verdict-header">
+            <span id="photo-verdict-icon" class="verdict-icon" aria-hidden="true"></span>
+            <div>
+              <div id="photo-verdict-label" class="verdict-title"></div>
+              <div id="photo-verdict-text" class="verdict-subtitle"></div>
+            </div>
+          </div>
+
+          <div class="verdict-body">
+            <div class="verdict-item">
+              <span class="verdict-kicker" data-i18n="lblBoardSays">Board Says</span>
+              <strong id="pr-board-says" class="verdict-val"></strong>
+            </div>
+            <div class="verdict-item">
+              <span class="verdict-kicker" data-i18n="lblYourDest">Destination</span>
+              <strong id="pr-destination" class="verdict-val"></strong>
+            </div>
+            <div class="verdict-item verdict-next">
+              <span class="verdict-kicker" data-i18n="lblWhatNext">What To Do Next</span>
+              <strong id="pr-what-next" class="verdict-val"></strong>
+            </div>
+            <p id="pr-confidence-note" class="verdict-note"></p>
+          </div>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    <div class="container">
+      <p data-i18n="footerNote">
+        MargAI — GDG Pune Build with Gemini (Track 01: Urban Mobility). All times &amp; fares are APPROXIMATE.
+      </p>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
