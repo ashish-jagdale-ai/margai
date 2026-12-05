@@ -2,10 +2,18 @@
 
 **Sahi Marg, AI ke saath — Your path, guided by AI**
 
+**Live demo:** [margai-1486793548.asia-south1.run.app](https://margai-1486793548.asia-south1.run.app/) — deployed on Google Cloud Run, no sign-in needed.
+
 MargAI is a multilingual (`en`, `hi`, `mr`), vision-first urban mobility assistant for Pune. Built for college students, Hinjewadi IT commuters, first-time transit riders, and visitors, it combines Pune Metro (Purple, Aqua, and Pink Line 3), PMPML buses, and last-mile travel into clear, grounded instructions—plus instant signboard verification from a camera photo.
 
 > Built for **GDG Pune — Build with Gemini: Pune Metro Edition** (Pre DevFest Pune 2026), **Track 01: Urban Mobility**.
 > Team: MargAI (Solo — Ashish Jagdale).
+
+## Try it in 2 minutes
+1. Open the [live demo](https://margai-1486793548.asia-south1.run.app/).
+2. **Trip Planner:** From `ADYPU Lohegaon` → To `Hinjewadi Phase 2` → **Find Best Route**. Compare Metro + Walk, Metro + Bus, and Cab/Auto — every time and fare is labelled APPROXIMATE.
+3. **Photo Check:** open the Photo Check tab, snap or upload a photo of a metro signboard or bus stop board, and get a green / red / amber verdict on whether it matches your destination.
+4. Switch language with **EN / हिंदी / मराठी** — the whole planner works in all three.
 
 ---
 
@@ -40,6 +48,7 @@ margai/
 ├── server.js              # Express API + @google/genai (AI Studio / Vertex AI toggle)
 ├── Dockerfile             # Node 20 Alpine container for Google Cloud Run (port 8080)
 ├── package.json           # ESM Express app
+├── LICENSE                # MIT
 ├── .env.example           # Environment variable template (no secrets committed)
 └── .gitignore             # Ignores node_modules/, .env, .DS_Store
 ```
@@ -94,3 +103,5 @@ gcloud run deploy margai \
 ```
 
 *(Optionally add `GEMINI_USE_VERTEXAI`, `GOOGLE_MAPS_SERVER_KEY`, and `GOOGLE_MAPS_BROWSER_KEY` as Cloud Run environment variables/secrets.)*
+
+Live deployment: https://margai-1486793548.asia-south1.run.app/
