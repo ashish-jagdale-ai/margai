@@ -1,9 +1,12 @@
 # MargAI
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-Cloud%20Run-4285F4)](https://margai-1486793548.asia-south1.run.app/)
+[![Demo Video](https://img.shields.io/badge/Demo%20Video-YouTube-FF0000)](https://youtu.be/X_AHzKgCTCI)
 
 **Sahi Marg, AI ke saath — Your path, guided by AI**
 
 **Live demo:** [margai-1486793548.asia-south1.run.app](https://margai-1486793548.asia-south1.run.app/) — deployed on Google Cloud Run, no sign-in needed.
+
+**Demo video (80s):** [Watch on YouTube](https://youtu.be/X_AHzKgCTCI) — Trip Planner in English, Hindi and Marathi, the best plan, and Photo Check's green YES verdict.
 
 MargAI is a multilingual (`en`, `hi`, `mr`), vision-first urban mobility assistant for Pune. Built for college students, Hinjewadi IT commuters, first-time transit riders, and visitors, it combines Pune Metro (Purple, Aqua, and Pink Line 3), PMPML buses, and last-mile travel into clear, grounded instructions—plus instant signboard verification from a camera photo.
 
