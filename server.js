@@ -27,8 +27,8 @@ const HUBS_DISCLAIMER = hubsPayload.disclaimer || "";
 const ai = GEMINI_API_KEY
   ? new GoogleGenAI(
       GEMINI_USE_VERTEXAI
-        ? { vertexai: true, apiKey: GEMINI_API_KEY }
-        : { apiKey: GEMINI_API_KEY }
+        ? { vertexai: true, apiKey: GEMINI_API_KEY, httpOptions: { timeout: 120000 } }
+        : { apiKey: GEMINI_API_KEY, httpOptions: { timeout: 120000 } }
     )
   : null;
 
@@ -103,6 +103,17 @@ function findNearestHub(lat, lng) {
 function matchHubsByText(query) {
   const q = String(query || "").trim().toLowerCase();
   if (!q) return [];
+  const exact = HUBS.filter(
+    (hub) => hub.name.toLowerCase() === q || hub.id.toLowerCase() === q
+  );
+  if (exact.length > 0) return exact;
+
+  const phrase = HUBS.filter((hub) => {
+    const haystack = [hub.name, hub.area, ...(hub.landmarks || [])].join(" ").toLowerCase();
+    return haystack.includes(q);
+  });
+  if (phrase.length > 0) return phrase.slice(0, 2);
+
   const tokens = q.split(/[\s,/-]+/).filter((t) => t.length >= 3);
   return HUBS.filter((hub) => {
     const haystack = [
@@ -115,9 +126,19 @@ function matchHubsByText(query) {
     ]
       .join(" ")
       .toLowerCase();
-    if (haystack.includes(q)) return true;
     return tokens.some((tok) => haystack.includes(tok));
-  });
+  }).slice(0, 2);
+}
+
+function compactHub(hub) {
+  return {
+    name: hub.name,
+    area: hub.area,
+    nearestMetro: hub.nearestMetro,
+    nearestBusStand: hub.nearestBusStand,
+    lastMile: hub.lastMileOptions,
+    ...(hub.distanceKmApprox !== undefined ? { distanceKmApprox: hub.distanceKmApprox } : {}),
+  };
 }
 
 function buildHubContext(from, to, lat, lng) {
@@ -128,12 +149,6 @@ function buildHubContext(from, to, lat, lng) {
     "pune-railway-station",
     "swargate",
     "pcmc",
-    "sppu",
-    "aundh",
-    "wakad",
-    "hinjewadi-phase-1",
-    "hinjewadi-phase-2",
-    "hinjewadi-phase-3-maan",
   ]);
   const matchedFrom = matchHubsByText(from);
   const matchedTo = matchHubsByText(to);
@@ -141,29 +156,33 @@ function buildHubContext(from, to, lat, lng) {
 
   const selected = new Map();
   for (const h of [...matchedFrom, ...matchedTo]) {
-    selected.set(h.id, h);
+    selected.set(h.id, compactHub(h));
   }
   if (nearest) {
-    selected.set(nearest.id, nearest);
+    selected.set(nearest.id, compactHub(nearest));
   }
   for (const h of HUBS) {
     if (coreIds.has(h.id) && !selected.has(h.id)) {
-      selected.set(h.id, h);
+      selected.set(h.id, compactHub(h));
     }
   }
 
-  // If either endpoint isn't directly matched, include all curated hubs so any Pune corridor works
-  const hubsToSend =
+  // If either endpoint isn't in curated hubs, add minimal hub index instead of full verbose objects
+  const extraHubHints =
     matchedFrom.length === 0 || matchedTo.length === 0
-      ? HUBS
-      : Array.from(selected.values());
+      ? HUBS.filter((h) => !selected.has(h.id)).map((h) => ({
+          name: h.name,
+          nearestMetro: h.nearestMetro,
+        }))
+      : undefined;
 
   return {
-    nearestHubToUser: nearest,
+    nearestHubToUser: nearest ? compactHub(nearest) : null,
     matchedFromHubs: matchedFrom.map((h) => h.name),
     matchedToHubs: matchedTo.map((h) => h.name),
     metroLines: METRO_LINES,
-    hubs: hubsToSend,
+    hubs: Array.from(selected.values()),
+    ...(extraHubHints ? { otherPuneHubs: extraHubHints } : {}),
   };
 }
 
@@ -248,6 +267,106 @@ function parseGeminiJson(text) {
   const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const candidate = fenced ? fenced[1].trim() : trimmed;
   return JSON.parse(candidate);
+}
+
+function classifyGeminiError(err) {
+  const status = err?.status ?? err?.statusCode ?? err?.code ?? null;
+  const msg = String(err?.message || err || "Unknown error");
+  const isJsonErr =
+    err instanceof SyntaxError || /empty response from gemini|unexpected token|json/i.test(msg);
+  const isTimeout =
+    err?.name === "AbortError" ||
+    err?.name === "TimeoutError" ||
+    /timeout|timed out|etimedout|deadline_exceeded|aborted/i.test(msg);
+  const isNonRetryableAuthOrBadReq =
+    !isTimeout &&
+    !isJsonErr &&
+    (status === 400 || status === 401 || status === 403 || status === 404);
+
+  let category = "api";
+  let retryable = true;
+  if (isTimeout) {
+    category = "timeout";
+  } else if (isJsonErr) {
+    category = "invalid_json";
+  } else if (isNonRetryableAuthOrBadReq) {
+    retryable = false;
+  }
+
+  return { category, status, msg, retryable };
+}
+
+function formatGeminiErrorMessage(info, attempts) {
+  if (info.category === "timeout") {
+    return `Gemini request timed out after ${attempts} attempt(s) (120s limit). Please try again.`;
+  }
+  if (info.category === "invalid_json") {
+    return `Gemini returned empty or invalid JSON after ${attempts} attempt(s): ${info.msg}`;
+  }
+  const statusTag = info.status ? `status ${info.status}` : "network/API error";
+  return `Gemini API error (${statusTag}): ${info.msg}`;
+}
+
+async function generateJsonWithRetry({ model, contents, config, label }) {
+  const maxAttempts = 3;
+  let lastInfo = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const t0 = Date.now();
+    try {
+      const response = await ai.models.generateContent({ model, contents, config });
+      const parsed = parseGeminiJson(response.text);
+      const elapsedMs = Date.now() - t0;
+      console.log(`[${label}] attempt ${attempt}/${maxAttempts} succeeded in ${elapsedMs}ms`);
+      return parsed;
+    } catch (err) {
+      const elapsedMs = Date.now() - t0;
+      lastInfo = classifyGeminiError(err);
+      console.warn(
+        `[${label}] attempt ${attempt}/${maxAttempts} failed in ${elapsedMs}ms (${lastInfo.category}): ${lastInfo.msg}`
+      );
+      if (!lastInfo.retryable || attempt === maxAttempts) {
+        const finalError = new Error(formatGeminiErrorMessage(lastInfo, attempt));
+        finalError.httpStatus = lastInfo.category === "timeout" ? 504 : 502;
+        finalError.details = lastInfo.msg;
+        throw finalError;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+  }
+}
+
+function extractMetroLineTag(text) {
+  const s = String(text || "").toLowerCase();
+  if (!/metro|मेट्रो/i.test(s)) return null;
+  if (/pink|पिंक|line 3/i.test(s)) return "pink";
+  if (/aqua|अॅक्वा|एक्वा/i.test(s)) return "aqua";
+  if (/purple|पर्पल/i.test(s)) return "purple";
+  return null;
+}
+
+function dedupeConsecutiveSteps(steps) {
+  if (!Array.isArray(steps)) return [];
+  const cleaned = [];
+  let prevNorm = "";
+  let prevLine = null;
+
+  for (const raw of steps) {
+    const step = String(raw || "").trim();
+    if (!step) continue;
+    const norm = step.toLowerCase().replace(/\s+/g, " ");
+    if (norm === prevNorm) continue;
+
+    const line = extractMetroLineTag(step);
+    // Avoid consecutive duplicate legs describing the exact same single metro line ride
+    if (line && line === prevLine && norm.length < 160 && !/change|switch|interchange|exit|उतर|बदल/i.test(norm)) {
+      continue;
+    }
+    cleaned.push(step);
+    prevNorm = norm;
+    if (line) prevLine = line;
+  }
+  return cleaned;
 }
 
 const PLAN_RESPONSE_SCHEMA = {
@@ -341,6 +460,8 @@ app.get("/api/hubs", (_req, res) => {
 });
 
 app.post("/api/plan", async (req, res) => {
+  req.setTimeout(380000);
+  res.setTimeout(380000);
   try {
     if (!ai) {
       return res.status(503).json({
@@ -374,11 +495,12 @@ STRICT RULES:
      c) Pink Line 3 (pink_line_3_open): 17 operational stations from Maan / Hinjawadi Phase II / Phase I / Wakad Chowk / Mahalunge / Mitcon Balewadi / R K Laxman Museum / Aundh / Sakal Nagar / SPPU / Agriculture College to District Court / Civil Court.
    - CRITICAL: NEVER route passengers to board or alight at any station listed in "pink_line_3_not_open_yet" (Balewadi High Street, Balewadi Phata, Baner Gaon, Baner Pashan Link Road, Bhosalenagar-RBI, Shivaji Nagar Line 3). Always route to the nearest OPEN station instead (such as Mitcon Balewadi, R K Laxman Museum, Wakad Chowk, Aundh, Agriculture College, or District Court / Civil Court).
    - INTERCHANGE TICKET RULE: Whenever a journey switches between Pink Line 3 and Purple Line or Aqua Line at Civil Court Interchange (District Court / Civil Court), explicitly mention that the rider needs a separate QR ticket for Pink Line 3 vs Aqua/Purple Line.
-3. Grounding: Ground every trip ONLY in the provided Pune hubs + metroLines dataset and (if available) Google Maps Directions transit data.
+3. No Duplicate Legs: NEVER repeat the same metro line or transit leg consecutively in "steps" or summary fields. List each metro line once in chronological travel order (e.g., Bus -> Aqua Line -> Pink Line 3 -> Walk).
+4. Grounding: Ground every trip ONLY in the provided Pune hubs + metroLines dataset and (if available) Google Maps Directions transit data.
    - NEVER invent metro stations, bus stops, PMPML bus numbers, exact fares, or live schedules.
    - If a specific PMPML bus number or exit gate is NOT in the provided Google Maps data, do NOT make up a number or gate letter—say "Check route board / ask conductor for PMPML bus toward <hub>" or "Main station exit toward <landmark>".
-4. Approximate labels: Every timing and cost MUST explicitly say APPROXIMATE (e.g., "Approx. 65–85 mins", "Approx. ₹40–₹80" in English; "लगभग ..." in Hindi; "सुमारे ..." in Marathi).
-5. Compare 3 total options across bestPlan (1 option) + otherOptions (exactly 2 options), covering these 3 modes:
+5. Approximate labels: Every timing and cost MUST explicitly say APPROXIMATE (e.g., "Approx. 65–85 mins", "Approx. ₹40–₹80" in English; "लगभग ..." in Hindi; "सुमारे ..." in Marathi).
+6. Compare 3 total options across bestPlan (1 option) + otherOptions (exactly 2 options), covering these 3 modes:
    - Metro + Walk
    - Metro + PMPML Bus
    - Direct Cab/Auto
@@ -387,37 +509,34 @@ STRICT RULES:
    - "fastest": choose Direct Cab/Auto or fastest Metro line combo (e.g. Pink/Aqua/Purple Line) as bestPlan.
    - "least walking": choose Direct Cab/Auto or Metro + PMPML Bus / Auto with minimal walking.
    - "public transport only": bestPlan MUST be Metro + PMPML Bus or Metro + Walk (never Direct Cab/Auto as bestPlan; keep Direct Cab/Auto in otherOptions only as a reference comparison).
-6. Output ONLY valid JSON matching the requested schema. No markdown, no extra keys.`;
+7. Output ONLY valid JSON matching the requested schema. No markdown, no extra keys.`;
 
-    const prompt = JSON.stringify(
-      {
-        request: {
-          from,
-          to,
-          preference,
-          language,
-          userCoordinates:
-            lat !== null && lng !== null ? { lat: Number(lat), lng: Number(lng) } : null,
-        },
-        puneTransitContext: hubContext,
-        googleMapsTransitData: mapsTransit,
-        disclaimerReference: HUBS_DISCLAIMER,
+    const prompt = JSON.stringify({
+      request: {
+        from,
+        to,
+        preference,
+        language,
+        userCoordinates:
+          lat !== null && lng !== null ? { lat: Number(lat), lng: Number(lng) } : null,
       },
-      null,
-      2
-    );
+      puneTransitContext: hubContext,
+      googleMapsTransitData: mapsTransit,
+      disclaimerReference: HUBS_DISCLAIMER,
+    });
 
-    const response = await ai.models.generateContent({
+    const parsed = await generateJsonWithRetry({
       model: GEMINI_MODEL,
       contents: prompt,
       config: {
         systemInstruction,
         responseMimeType: "application/json",
         responseJsonSchema: PLAN_RESPONSE_SCHEMA,
+        thinkingConfig: { thinkingLevel: "LOW" },
       },
+      label: "plan",
     });
 
-    const parsed = parseGeminiJson(response.text);
     const normalized = {
       language,
       from: String(parsed.from || from),
@@ -430,9 +549,7 @@ STRICT RULES:
         getOffAt: String(parsed.bestPlan?.getOffAt || ""),
         exit: String(parsed.bestPlan?.exit || ""),
         lastMile: String(parsed.bestPlan?.lastMile || ""),
-        steps: Array.isArray(parsed.bestPlan?.steps)
-          ? parsed.bestPlan.steps.map((s) => String(s))
-          : [],
+        steps: dedupeConsecutiveSteps(parsed.bestPlan?.steps),
         totalTimeApprox: String(parsed.bestPlan?.totalTimeApprox || "Approx. N/A"),
         totalCostApprox: String(parsed.bestPlan?.totalCostApprox || "Approx. N/A"),
       },
@@ -451,14 +568,16 @@ STRICT RULES:
     res.json(normalized);
   } catch (err) {
     console.error("Error in /api/plan:", err);
-    res.status(500).json({
-      error: "Could not generate trip plan right now. Please try again.",
-      details: err?.message || "Unknown error",
+    res.status(err?.httpStatus || 500).json({
+      error: err?.message || "Could not generate trip plan right now.",
+      details: err?.details || err?.message || "Unknown error",
     });
   }
 });
 
 app.post("/api/photo", (req, res) => {
+  req.setTimeout(380000);
+  res.setTimeout(380000);
   upload.single("photo")(req, res, async (uploadErr) => {
     if (uploadErr) {
       const msg =
@@ -504,33 +623,29 @@ STRICT RULES:
 4. Grounding: Use the provided Pune hubs and Metro lines context only to understand Pune place names and connections. Never invent bus numbers or live timings.
 5. Output ONLY valid JSON matching the requested schema.`;
 
-      const textPrompt = JSON.stringify(
-        {
-          destination,
-          language,
-          nearestHubToUser: nearestHub,
-          destinationHubMatches: matchedDestinationHubs,
-          metroLines: METRO_LINES,
-          task: "Read the signboard in the attached photo and tell the commuter whether this board/stop/platform matches their destination.",
-        },
-        null,
-        2
-      );
+      const responseTextPrompt = JSON.stringify({
+        destination,
+        language,
+        nearestHubToUser: nearestHub ? compactHub(nearestHub) : null,
+        destinationHubMatches: matchedDestinationHubs.map(compactHub),
+        metroLines: METRO_LINES,
+        task: "Read the signboard in the attached photo and tell the commuter whether this board/stop/platform matches their destination.",
+      });
 
       const base64Image = req.file.buffer.toString("base64");
       const mimeType = req.file.mimetype || "image/jpeg";
 
-      const response = await ai.models.generateContent({
+      const parsed = await generateJsonWithRetry({
         model: GEMINI_MODEL,
-        contents: [textPrompt, createPartFromBase64(base64Image, mimeType)],
+        contents: [responseTextPrompt, createPartFromBase64(base64Image, mimeType)],
         config: {
           systemInstruction,
           responseMimeType: "application/json",
           responseJsonSchema: PHOTO_RESPONSE_SCHEMA,
+          thinkingConfig: { thinkingLevel: "LOW" },
         },
+        label: "photo",
       });
-
-      const parsed = parseGeminiJson(response.text);
       let isCorrect = null;
       if (parsed.isCorrect === true) isCorrect = true;
       else if (parsed.isCorrect === false) isCorrect = false;
@@ -546,9 +661,9 @@ STRICT RULES:
       });
     } catch (err) {
       console.error("Error in /api/photo:", err);
-      res.status(500).json({
-        error: "Could not read the signboard right now. Please try again.",
-        details: err?.message || "Unknown error",
+      res.status(err?.httpStatus || 500).json({
+        error: err?.message || "Could not read the signboard right now.",
+        details: err?.details || err?.message || "Unknown error",
       });
     }
   });
@@ -559,8 +674,10 @@ app.get("/", (_req, res) => {
   res.sendFile(path.join(__dirname, "public", "index.html"));
 });
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(
     `MargAI server listening on http://localhost:${PORT} (model: ${GEMINI_MODEL}, vertexai: ${GEMINI_USE_VERTEXAI})`
   );
 });
+server.requestTimeout = 385000;
+server.headersTimeout = 390000;

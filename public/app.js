@@ -56,6 +56,7 @@ const UI_TEXT = {
     missingPhotoFile: "Please take or choose a signboard photo first.",
     mapReady: "Google Maps Live",
     mapNoKey: "Hub Preview (Add Browser Key for Map)",
+    mapUnavailable: "Live map unavailable — showing hub preview",
     hubCountLabel: "Pune Hubs",
   },
   hi: {
@@ -115,6 +116,7 @@ const UI_TEXT = {
     missingPhotoFile: "कृपया पहले साइनबोर्ड की फोटो लें या चुनें।",
     mapReady: "Google Maps चालू",
     mapNoKey: "हब प्रीव्यू (मैप के लिए Browser Key जोड़ें)",
+    mapUnavailable: "Live map unavailable — showing hub preview",
     hubCountLabel: "पुणे हब",
   },
   mr: {
@@ -174,6 +176,7 @@ const UI_TEXT = {
     missingPhotoFile: "कृपया आधी पाटीचा फोटो काढा किंवा निवडा.",
     mapReady: "Google Maps सुरू",
     mapNoKey: "हब प्रीव्यू (नकाशासाठी Browser Key जोडा)",
+    mapUnavailable: "Live map unavailable — showing hub preview",
     hubCountLabel: "पुणे हब",
   },
 };
@@ -185,6 +188,9 @@ const state = {
   disclaimer: "",
   mapsBrowserKey: "",
   mapsReady: false,
+  mapsFailed: false,
+  mapsWatchdogTimer: null,
+  mapDomObserver: null,
   map: null,
   markers: [],
   polyline: null,
@@ -251,7 +257,11 @@ function applyLanguage() {
   fromInput.placeholder = t("fromPlaceholder");
   toInput.placeholder = t("toPlaceholder");
   photoDestInput.placeholder = t("photoDestPlaceholder");
-  mapStatusBadge.textContent = state.mapsReady ? t("mapReady") : t("mapNoKey");
+  mapStatusBadge.textContent = state.mapsReady
+    ? t("mapReady")
+    : state.mapsFailed
+      ? t("mapUnavailable")
+      : t("mapNoKey");
   if (state.hubs.length > 0) {
     hubCountChip.textContent = `${state.hubs.length} ${t("hubCountLabel")}`;
   }
@@ -355,6 +365,17 @@ function clearMapOverlays() {
 
 function renderMapFallback(fromText, toText, fromPoint, toPoint) {
   mapFallback.textContent = "";
+
+  if (state.mapsFailed) {
+    const notice = document.createElement("p");
+    notice.style.margin = "0 0 8px";
+    notice.style.fontSize = "0.84rem";
+    notice.style.fontWeight = "700";
+    notice.style.color = "#b45309";
+    notice.textContent = "Live map unavailable — showing hub preview";
+    mapFallback.appendChild(notice);
+  }
+
   const intro = document.createElement("p");
   intro.style.margin = "0 0 8px";
   intro.style.fontWeight = "700";
@@ -378,6 +399,10 @@ function renderMapFallback(fromText, toText, fromPoint, toPoint) {
     const li = document.createElement("li");
     li.textContent = `${fromPoint.hub.name}: ${fromPoint.hub.nearestMetro} • Bus: ${fromPoint.hub.nearestBusStand}`;
     list.appendChild(li);
+  } else if (fromPoint) {
+    const li = document.createElement("li");
+    li.textContent = `Start GPS: ${fromPoint.lat.toFixed(4)}, ${fromPoint.lng.toFixed(4)}`;
+    list.appendChild(li);
   }
   if (toPoint?.hub) {
     const li = document.createElement("li");
@@ -389,13 +414,63 @@ function renderMapFallback(fromText, toText, fromPoint, toPoint) {
   }
 }
 
+function fallbackToHubPreview(reason) {
+  if (reason) {
+    console.error("[MargAI Maps]", reason);
+  }
+  if (state.mapsWatchdogTimer) {
+    clearTimeout(state.mapsWatchdogTimer);
+    state.mapsWatchdogTimer = null;
+  }
+  if (state.mapDomObserver) {
+    state.mapDomObserver.disconnect();
+    state.mapDomObserver = null;
+  }
+  state.mapsReady = false;
+  state.mapsFailed = true;
+  state.map = null;
+  state.markers = [];
+  state.polyline = null;
+  state.directionsRenderer = null;
+  mapCanvas.hidden = true;
+  mapCanvas.textContent = "";
+  mapFallback.hidden = false;
+  mapStatusBadge.textContent = t("mapUnavailable");
+  renderMapFallback(
+    fromInput.value.trim(),
+    toInput.value.trim(),
+    resolvePoint(fromInput.value.trim(), true),
+    resolvePoint(toInput.value.trim(), false)
+  );
+}
+
+function watchMapForErrors() {
+  if (state.mapDomObserver) {
+    state.mapDomObserver.disconnect();
+  }
+  const checkErrorDom = () => {
+    if (mapCanvas.querySelector(".gm-err-container")) {
+      const errText = mapCanvas.querySelector(".gm-err-message")?.textContent?.trim();
+      fallbackToHubPreview(errText || "Google Maps rendered an error container (.gm-err-container).");
+      return true;
+    }
+    return false;
+  };
+  if (checkErrorDom()) return;
+
+  state.mapDomObserver = new MutationObserver(() => {
+    checkErrorDom();
+  });
+  state.mapDomObserver.observe(mapCanvas, { childList: true, subtree: true });
+}
+
 function renderMapSection(fromText, toText) {
   const fromPoint = resolvePoint(fromText, true);
   const toPoint = resolvePoint(toText, false);
 
   renderMapFallback(fromText, toText, fromPoint, toPoint);
 
-  if (!state.mapsReady || !window.google?.maps) {
+  if (!state.mapsReady || state.mapsFailed || !window.google?.maps?.Map) {
     mapCanvas.hidden = true;
     mapFallback.hidden = false;
     return;
@@ -404,111 +479,154 @@ function renderMapSection(fromText, toText) {
   mapCanvas.hidden = false;
   mapFallback.hidden = true;
 
-  if (!state.map) {
-    state.map = new google.maps.Map(mapCanvas, {
-      center: { lat: 18.545, lng: 73.845 },
-      zoom: 12,
-      mapTypeControl: false,
-      streetViewControl: false,
-      fullscreenControl: false,
-    });
-  }
-
-  clearMapOverlays();
-
-  const bounds = new google.maps.LatLngBounds();
-  const points = [];
-
-  if (fromPoint) {
-    const pos = { lat: fromPoint.lat, lng: fromPoint.lng };
-    points.push(pos);
-    bounds.extend(pos);
-    state.markers.push(
-      new google.maps.Marker({
-        position: pos,
-        map: state.map,
-        label: "A",
-        title: `From: ${fromPoint.label}`,
-      })
-    );
-  }
-
-  if (toPoint) {
-    const pos = { lat: toPoint.lat, lng: toPoint.lng };
-    points.push(pos);
-    bounds.extend(pos);
-    state.markers.push(
-      new google.maps.Marker({
-        position: pos,
-        map: state.map,
-        label: "B",
-        title: `To: ${toPoint.label}`,
-      })
-    );
-  }
-
-  if (points.length === 2) {
-    state.polyline = new google.maps.Polyline({
-      path: points,
-      geodesic: true,
-      strokeColor: "#2563EB",
-      strokeOpacity: 0.85,
-      strokeWeight: 5,
-    });
-    state.polyline.setMap(state.map);
-    state.map.fitBounds(bounds, 48);
-
-    try {
-      const directionsService = new google.maps.DirectionsService();
-      directionsService.route(
-        {
-          origin: points[0],
-          destination: points[1],
-          travelMode: google.maps.TravelMode.TRANSIT,
-        },
-        (result, status) => {
-          if (status === "OK" && result) {
-            if (state.polyline) {
-              state.polyline.setMap(null);
-              state.polyline = null;
-            }
-            state.directionsRenderer = new google.maps.DirectionsRenderer({
-              map: state.map,
-              suppressMarkers: true,
-              polylineOptions: {
-                strokeColor: "#2563EB",
-                strokeWeight: 5,
-              },
-            });
-            state.directionsRenderer.setDirections(result);
-          }
-        }
-      );
-    } catch {
-      // Polyline remains displayed
+  try {
+    if (!state.map) {
+      state.map = new google.maps.Map(mapCanvas, {
+        center: { lat: 18.545, lng: 73.845 },
+        zoom: 12,
+        mapTypeControl: false,
+        streetViewControl: false,
+        fullscreenControl: false,
+      });
+      watchMapForErrors();
     }
-  } else if (points.length === 1) {
-    state.map.setCenter(points[0]);
-    state.map.setZoom(14);
+
+    clearMapOverlays();
+
+    const bounds = new google.maps.LatLngBounds();
+    const points = [];
+
+    if (fromPoint) {
+      const pos = { lat: fromPoint.lat, lng: fromPoint.lng };
+      points.push(pos);
+      bounds.extend(pos);
+      state.markers.push(
+        new google.maps.Marker({
+          position: pos,
+          map: state.map,
+          label: "A",
+          title: `From: ${fromPoint.label}`,
+        })
+      );
+    }
+
+    if (toPoint) {
+      const pos = { lat: toPoint.lat, lng: toPoint.lng };
+      points.push(pos);
+      bounds.extend(pos);
+      state.markers.push(
+        new google.maps.Marker({
+          position: pos,
+          map: state.map,
+          label: "B",
+          title: `To: ${toPoint.label}`,
+        })
+      );
+    }
+
+    if (points.length === 2) {
+      state.polyline = new google.maps.Polyline({
+        path: points,
+        geodesic: true,
+        strokeColor: "#2563EB",
+        strokeOpacity: 0.85,
+        strokeWeight: 5,
+      });
+      state.polyline.setMap(state.map);
+      state.map.fitBounds(bounds, 48);
+
+      try {
+        const directionsService = new google.maps.DirectionsService();
+        directionsService.route(
+          {
+            origin: points[0],
+            destination: points[1],
+            travelMode: google.maps.TravelMode.TRANSIT,
+          },
+          (result, status) => {
+            if (status === "OK" && result) {
+              if (state.polyline) {
+                state.polyline.setMap(null);
+                state.polyline = null;
+              }
+              state.directionsRenderer = new google.maps.DirectionsRenderer({
+                map: state.map,
+                suppressMarkers: true,
+                polylineOptions: {
+                  strokeColor: "#2563EB",
+                  strokeWeight: 5,
+                },
+              });
+              state.directionsRenderer.setDirections(result);
+            }
+          }
+        );
+      } catch (dirErr) {
+        console.warn("[MargAI Maps] DirectionsService fallback to straight polyline:", dirErr);
+      }
+    } else if (points.length === 1) {
+      state.map.setCenter(points[0]);
+      state.map.setZoom(14);
+    }
+  } catch (mapErr) {
+    fallbackToHubPreview(mapErr?.message || "Google Maps failed to initialize.");
   }
 }
 
 function loadGoogleMapsScript(apiKey) {
-  if (!apiKey || window.google?.maps) return;
-  window.initMargAIMap = () => {
-    state.mapsReady = true;
-    mapStatusBadge.textContent = t("mapReady");
-    renderMapSection(fromInput.value.trim(), toInput.value.trim());
+  if (!apiKey || window.google?.maps?.Map) return;
+
+  state.mapsFailed = false;
+  window.gm_authFailure = () => {
+    fallbackToHubPreview(
+      "Google Maps key rejected (gm_authFailure). Check billing, Maps JavaScript API enablement, or HTTP referrer restrictions."
+    );
   };
+
+  window.initMargAIMap = async () => {
+    try {
+      if (!window.google?.maps) {
+        throw new Error("window.google.maps is undefined after callback.");
+      }
+      if (!window.google.maps.Map && typeof window.google.maps.importLibrary === "function") {
+        await window.google.maps.importLibrary("maps");
+      }
+      if (!window.google.maps.Map) {
+        throw new Error("google.maps.Map constructor unavailable.");
+      }
+      state.mapsReady = true;
+      mapStatusBadge.textContent = t("mapReady");
+      renderMapSection(fromInput.value.trim(), toInput.value.trim());
+
+      // Watchdog re-check in case Google injects .gm-err-container asynchronously
+      if (state.mapsWatchdogTimer) clearTimeout(state.mapsWatchdogTimer);
+      state.mapsWatchdogTimer = setTimeout(() => {
+        if (mapCanvas.querySelector(".gm-err-container")) {
+          const errText = mapCanvas.querySelector(".gm-err-message")?.textContent?.trim();
+          fallbackToHubPreview(errText || "Google Maps async error container detected.");
+        }
+      }, 5000);
+    } catch (err) {
+      fallbackToHubPreview(err?.message || "Google Maps initialization error.");
+    }
+  };
+
+  // 5-second watchdog if Google Maps script fails to call initMargAIMap
+  if (state.mapsWatchdogTimer) clearTimeout(state.mapsWatchdogTimer);
+  state.mapsWatchdogTimer = setTimeout(() => {
+    if (!state.mapsReady || !window.google?.maps?.Map || mapCanvas.querySelector(".gm-err-container")) {
+      fallbackToHubPreview("Google Maps did not initialize within 5 seconds.");
+    }
+  }, 5000);
+
   const script = document.createElement("script");
   script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(
     apiKey
-  )}&callback=initMargAIMap`;
+  )}&loading=async&callback=initMargAIMap`;
   script.async = true;
   script.defer = true;
   script.onerror = () => {
-    state.mapsReady = false;
-    mapStatusBadge.textContent = t("mapNoKey");
+    fallbackToHubPreview("Failed to load Google Maps JavaScript API script.");
   };
   document.head.appendChild(script);
 }
@@ -569,18 +687,63 @@ function classifyModeSegment(text) {
   return null;
 }
 
+function extractModesInOrder(text) {
+  const s = String(text || "");
+  if (!s.trim()) return [];
+  const patterns = [
+    { re: /(?:pink\s*line(?:\s*3)?(?:\s*metro)?|पिंक\s*लाइन(?:\s*3)?|पिंक\s*मेट्रो)/gi, label: "Pink Line Metro", cls: "badge-pink", isMetroLine: true },
+    { re: /(?:aqua\s*line(?:\s*metro)?|अॅक्वा\s*लाइन|एक्वा\s*लाइन|अॅक्वा\s*मेट्रो|एक्वा\s*मेट्रो)/gi, label: "Aqua Line Metro", cls: "badge-aqua", isMetroLine: true },
+    { re: /(?:purple\s*line(?:\s*metro)?|पर्पल\s*लाइन|पर्पल\s*मेट्रो)/gi, label: "Purple Line Metro", cls: "badge-purple", isMetroLine: true },
+    { re: /(?:pmpml(?:\s*feeder|\s*shuttle)?\s*bus|\bbus\b|बस)/gi, label: "PMPML Bus", cls: "badge-bus", isMetroLine: false },
+    { re: /(?:\bauto(?:-rickshaw)?\b|\bcab\b|\brickshaw\b|ऑटो|कॅब|कैब|रिक्षा)/gi, label: "Auto / Cab", cls: "badge-auto", isMetroLine: false },
+    { re: /(?:\bwalk\b|\bon foot\b|पैदल|चालत)/gi, label: "Walk", cls: "badge-walk", isMetroLine: false },
+  ];
+
+  const hits = [];
+  for (const p of patterns) {
+    let m;
+    while ((m = p.re.exec(s)) !== null) {
+      hits.push({ idx: m.index, label: p.label, cls: p.cls, isMetroLine: p.isMetroLine });
+    }
+  }
+  hits.sort((a, b) => a.idx - b.idx);
+
+  if (hits.length === 0) {
+    const fallback = classifyModeSegment(s);
+    return fallback ? [{ ...fallback, isMetroLine: /Metro/.test(fallback.label) }] : [];
+  }
+  return hits;
+}
+
 function buildSegmentedBar(bp) {
   segmentedRouteBar.textContent = "";
-  const combinedText = [bp.boardAt, bp.firstVehicle, bp.direction, bp.getOffAt, ...(bp.steps || []), bp.lastMile];
-  const segments = [];
+  const hasSteps = Array.isArray(bp.steps) && bp.steps.length > 0;
+  // Derive sequence primarily from steps[] to avoid duplicating summary fields + steps[]
+  const sourceChunks = hasSteps
+    ? [...bp.steps]
+    : [bp.boardAt, bp.firstVehicle, bp.direction, bp.getOffAt, bp.lastMile];
 
-  for (const chunk of combinedText) {
-    const detected = classifyModeSegment(chunk);
-    if (detected) {
+  const segments = [];
+  const seenMetroLines = new Set();
+
+  for (const chunk of sourceChunks) {
+    for (const seg of extractModesInOrder(chunk)) {
       const prev = segments[segments.length - 1];
-      if (!prev || prev.label !== detected.label) {
-        segments.push(detected);
-      }
+      if (prev && prev.label === seg.label) continue;
+      if (seg.isMetroLine && seenMetroLines.has(seg.label)) continue;
+      if (seg.isMetroLine) seenMetroLines.add(seg.label);
+      segments.push({ label: seg.label, cls: seg.cls });
+    }
+  }
+
+  // Append last-mile mode only if steps[] didn't end with it
+  if (hasSteps && bp.lastMile) {
+    for (const seg of extractModesInOrder(bp.lastMile)) {
+      const prev = segments[segments.length - 1];
+      if (prev && prev.label === seg.label) continue;
+      if (seg.isMetroLine && seenMetroLines.has(seg.label)) continue;
+      if (seg.isMetroLine) seenMetroLines.add(seg.label);
+      segments.push({ label: seg.label, cls: seg.cls });
     }
   }
 
@@ -689,13 +852,19 @@ async function runPlanTrip() {
   planResults.hidden = true;
   planLoading.hidden = false;
   planSubmitBtn.disabled = true;
+  const submitLabelSpan = planSubmitBtn.querySelector("span");
+  if (submitLabelSpan) submitLabelSpan.textContent = t("planningLoading");
 
   renderMapSection(from, to);
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 380000);
 
   try {
     const res = await fetch("/api/plan", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
       body: JSON.stringify({
         from,
         to,
@@ -707,15 +876,20 @@ async function runPlanTrip() {
     });
     const data = await res.json();
     if (!res.ok) {
-      throw new Error(data.error || "Unable to plan route.");
+      throw new Error(data.error || `Request failed with status ${res.status}`);
     }
     renderPlanResult(data);
   } catch (err) {
-    planError.textContent = err.message || "Something went wrong. Please try again.";
+    planError.textContent =
+      err?.name === "AbortError"
+        ? "Request timed out after 380 seconds. Please try again."
+        : err.message || "Something went wrong. Please try again.";
     planError.hidden = false;
   } finally {
+    clearTimeout(timeoutId);
     planLoading.hidden = true;
     planSubmitBtn.disabled = false;
+    if (submitLabelSpan) submitLabelSpan.textContent = t("findRouteBtn");
   }
 }
 
@@ -942,6 +1116,9 @@ photoForm.addEventListener("submit", async (e) => {
   photoLoading.hidden = false;
   photoSubmitBtn.disabled = true;
 
+  const photoController = new AbortController();
+  const photoTimeoutId = setTimeout(() => photoController.abort(), 380000);
+
   try {
     const formData = new FormData();
     formData.append("photo", state.resizedPhotoBlob, "signboard.jpg");
@@ -955,6 +1132,7 @@ photoForm.addEventListener("submit", async (e) => {
     const res = await fetch("/api/photo", {
       method: "POST",
       body: formData,
+      signal: photoController.signal,
     });
     const data = await res.json();
     if (!res.ok) {
@@ -962,9 +1140,13 @@ photoForm.addEventListener("submit", async (e) => {
     }
     renderPhotoResult(data);
   } catch (err) {
-    photoError.textContent = err.message || "Photo check failed. Please try again.";
+    photoError.textContent =
+      err?.name === "AbortError"
+        ? "Photo check timed out after 190 seconds. Please try again."
+        : err.message || "Photo check failed. Please try again.";
     photoError.hidden = false;
   } finally {
+    clearTimeout(photoTimeoutId);
     photoLoading.hidden = true;
     photoSubmitBtn.disabled = false;
   }
